@@ -30,6 +30,7 @@ pytesseract==0.3.10
 # Utils
 pydantic-extra-types==2.10.0
 email-validator==2.2.0
+loguru==0.7.3
 
 # Dev/Testing
 pytest==8.3.3
