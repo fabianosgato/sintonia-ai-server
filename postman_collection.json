@@ -1,0 +1,316 @@
+{
+  "info": {
+    "name": "SintoniaAI API",
+    "_postman_id": "sintonia-ai-api-collection",
+    "description": "Coleção Postman para a API do SintoniaAI - Backend FastAPI com JWT, chat, upload de arquivos e integração com OpenClaw",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "version": "1.0.0"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://sintonia-api.lef-tecnologia.com.br",
+      "type": "string",
+      "description": "Base URL da API (Cloudflare Tunnel)"
+    },
+    {
+      "key": "local_url",
+      "value": "http://localhost:3001",
+      "type": "string",
+      "description": "URL local para desenvolvimento"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string",
+      "description": "Token JWT obtido após login"
+    },
+    {
+      "key": "session_id",
+      "value": "",
+      "type": "string",
+      "description": "ID da sessão de chat"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "Verifica se a API está online e o banco de dados conectado"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "POST /auth/login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"esposa@exemplo.com\",\n  \"password\": \"senha123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Autentica usuário e retorna token JWT"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /auth/me",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/auth/me",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "me"]
+            },
+            "description": "Retorna dados do usuário logado"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/register (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"novo@exemplo.com\",\n  \"password\": \"senha123\",\n  \"name\": \"Novo Usuário\",\n  \"workspace_name\": \"meu-agente\",\n  \"agent_id\": \"meu-agente\",\n  \"role\": \"user\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/register",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "register"]
+            },
+            "description": "Cadastra novo usuário (apenas admin)"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Chat - Sessões",
+      "item": [
+        {
+          "name": "GET /chat/sessions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/chat/sessions",
+              "host": ["{{base_url}}"],
+              "path": ["api", "chat", "sessions"]
+            },
+            "description": "Lista todas as sessões do usuário logado"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /chat/sessions (Criar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/chat/sessions",
+              "host": ["{{base_url}}"],
+              "path": ["api", "chat", "sessions"]
+            },
+            "description": "Cria uma nova sessão de chat para o agente do usuário"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /chat/sessions/{session_id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/chat/sessions/{{session_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "chat", "sessions", "{{session_id}}"]
+            },
+            "description": "Retorna detalhes de uma sessão específica"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /chat/sessions/{session_id}/messages",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/chat/sessions/{{session_id}}/messages",
+              "host": ["{{base_url}}"],
+              "path": ["api", "chat", "sessions", "{{session_id}}", "messages"]
+            },
+            "description": "Lista mensagens de uma sessão"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /chat/chat (Enviar mensagem)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Olá, tudo bem?\",\n  \"session_id\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/chat/chat",
+              "host": ["{{base_url}}"],
+              "path": ["api", "chat", "chat"]
+            },
+            "description": "Envia mensagem para o agente. Se session_id estiver vazio, cria nova sessão automaticamente"
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /chat/sessions/{session_id}",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/chat/sessions/{{session_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "chat", "sessions", "{{session_id}}"]
+            },
+            "description": "Exclui uma sessão de chat"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Upload de Arquivos",
+      "item": [
+        {
+          "name": "GET /upload/allowed-types",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/upload/allowed-types",
+              "host": ["{{base_url}}"],
+              "path": ["api", "upload", "allowed-types"]
+            },
+            "description": "Retorna tipos de arquivo permitidos e tamanho máximo"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /upload (Enviar arquivo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "session_id",
+                  "type": "text",
+                  "value": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/api/upload",
+              "host": ["{{base_url}}"],
+              "path": ["api", "upload"]
+            },
+            "description": "Faz upload de arquivo (PDF, DOCX, DOC, TXT, MD, CSV, JSON, Imagens). Máx. 10MB. Extrai texto e envia para o agente OpenClaw"
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "profile": null
+}

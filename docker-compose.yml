@@ -1,0 +1,33 @@
+version: "3.8"
+
+services:
+  sintonia-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sintonia-api
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=mysql+asyncmy://develop:CRT45lt29A@host.docker.internal:3306/personalchat_db
+      - OPENCLAW_WS_URL=ws://host.docker.internal:18789
+      - OPENCLAW_TOKEN=${OPENCLAW_TOKEN}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_ALGORITHM=HS256
+      - JWT_EXPIRE_MINUTES=10080
+      - HOST=0.0.0.0
+      - PORT=3001
+      - ENVIRONMENT=production
+      - CORS_ORIGINS=https://sintonia-ai.lef-tecnologia.com.br,http://localhost:5173
+      - UPLOAD_DIR=/tmp/sintonia-uploads
+      - MAX_FILE_SIZE=10485760
+    volumes:
+      - ./app:/app/app
+      - /tmp/sintonia-uploads:/tmp/sintonia-uploads
+    restart: unless-stopped
+    networks:
+      - sintonia-network
+
+networks:
+  sintonia-network:
+    driver: bridge
