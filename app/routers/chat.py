@@ -183,10 +183,30 @@ async def send_message(
         content=message_data.content,
     )
     db.add(user_message)
+    await db.flush()  # Garante que a mensagem tenha ID
 
-    # Enviar para o OpenClaw via HTTP
+    # Buscar histórico da conversa (incluindo a mensagem que acabamos de salvar)
+    history_result = await db.execute(
+        select(Message)
+        .where(Message.session_id == session_id)
+        .order_by(Message.created_at)
+    )
+    history_messages = history_result.scalars().all()
+
+    # Converter para formato OpenAI: [{"role": "user|assistant", "content": "..."}, ...]
+    message_history = [
+        {"role": msg.role.value, "content": msg.content}
+        for msg in history_messages
+    ]
+
+    # Enviar para o OpenClaw via HTTP com histórico completo
     agent_id = current_user.agent_id or settings.openclaw_default_agent_id
-    result = await openclaw_client.send_message(session_id, message_data.content, agent_id=agent_id)
+    result = await openclaw_client.send_message(
+        session_id,
+        message_data.content,
+        agent_id=agent_id,
+        message_history=message_history[:-1],  # Exclui a última (msg atual já vai no payload)
+    )
 
     # Salvar resposta do assistente
     assistant_message = Message(

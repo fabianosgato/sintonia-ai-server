@@ -98,8 +98,27 @@ async def upload_file(
             session = await openclaw_client.create_session(current_user.agent_id, str(current_user.id))
             final_session_id = session.get("id", str(uuid4()))
 
+        # Buscar histórico se session_id foi fornecido
+        message_history = None
+        if session_id:
+            history_result = await db.execute(
+                select(Message)
+                .where(Message.session_id == final_session_id)
+                .order_by(Message.created_at)
+            )
+            history_messages = history_result.scalars().all()
+            message_history = [
+                {"role": msg.role.value, "content": msg.content}
+                for msg in history_messages
+            ]
+
         # Send to OpenClaw (usa timeout maior para uploads)
-        result = await openclaw_client.send_message(final_session_id, file_info, is_upload=True)
+        result = await openclaw_client.send_message(
+            final_session_id,
+            file_info,
+            is_upload=True,
+            message_history=message_history,
+        )
 
         return UploadResponse(
             success=True,

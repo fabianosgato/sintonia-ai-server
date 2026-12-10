@@ -89,14 +89,16 @@ class OpenClawClient:
         content: str,
         agent_id: str = None,
         is_upload: bool = False,
+        message_history: List[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """Envia mensagem para o OpenClaw via HTTP /v1/chat/completions.
 
         Args:
-            session_id: ID da sessão (não usado no OpenClaw HTTP)
-            content: Conteúdo da mensagem
+            session_id: ID da sessão (usado para logging)
+            content: Conteúdo da mensagem atual
             agent_id: ID do agente (usa default se não informado)
             is_upload: Se True, usa timeout maior para uploads de arquivo
+            message_history: Histórico de mensagens [{role, content}, ...] para manter contexto
         """
         model = f"openclaw/{agent_id or settings.openclaw_default_agent_id or 'lora-assistent'}"
 
@@ -105,13 +107,19 @@ class OpenClawClient:
         max_retries = settings.openclaw_max_retries
         backoff = settings.openclaw_retry_backoff
 
+        # Constrói array de mensagens com histórico + mensagem atual
+        messages = []
+        if message_history:
+            messages.extend(message_history)
+        messages.append({"role": "user", "content": content})
+
         payload = {
             "model": model,
-            "messages": [{"role": "user", "content": content}],
+            "messages": messages,
             "stream": False,
         }
 
-        logger.info(f"Sending message to OpenClaw (model={model}, timeout={timeout}s, upload={is_upload})")
+        logger.info(f"Sending message to OpenClaw (model={model}, timeout={timeout}s, upload={is_upload}, history={len(messages)} msgs)")
 
         response = await self._send_with_retry(payload, timeout, max_retries, backoff)
 
