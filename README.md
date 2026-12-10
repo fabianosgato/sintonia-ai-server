@@ -92,7 +92,7 @@ DATABASE_URL=mysql+asyncmy://user:pass@host:3306/dbname
 # OpenClaw Gateway
 OPENCLAW_WS_URL=ws://127.0.0.1:18789
 OPENCLAW_TOKEN=seu-token-openclew
-OPENCLAW_DEFAULT_AGENT_ID=lora-assistent
+OPENCLAW_DEFAULT_AGENT_ID="Escolha seu assistente"
 
 # JWT
 JWT_SECRET=gere-um-seguro-forte-com-pelo-menos-32-chars
@@ -247,7 +247,7 @@ sintonia-ai-server/
 O cliente converte `OPENCLAW_WS_URL` (ws://) para HTTP e usa o endpoint `/v1/chat/completions` com formato OpenAI-compatible:
 
 ```python
-model = f"openclaw/{agent_id}"  # ex: openclaw/lora-assistent
+model = f"openclaw/{agent_id}" 
 ```
 
 ### CORS
