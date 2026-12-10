@@ -30,6 +30,11 @@ class Settings(BaseSettings):
         default="lora-assistent",
         validation_alias="OPENCLAW_DEFAULT_AGENT_ID",
     )
+    # OpenClaw Timeouts (seconds)
+    openclaw_timeout: float = Field(default=60.0, validation_alias="OPENCLAW_TIMEOUT")
+    openclaw_upload_timeout: float = Field(default=180.0, validation_alias="OPENCLAW_UPLOAD_TIMEOUT")
+    openclaw_max_retries: int = Field(default=2, validation_alias="OPENCLAW_MAX_RETRIES")
+    openclaw_retry_backoff: float = Field(default=2.0, validation_alias="OPENCLAW_RETRY_BACKOFF")
 
     # JWT
     jwt_secret: str = Field(

@@ -98,8 +98,8 @@ async def upload_file(
             session = await openclaw_client.create_session(current_user.agent_id, str(current_user.id))
             final_session_id = session.get("id", str(uuid4()))
 
-        # Send to OpenClaw
-        result = await openclaw_client.send_message(final_session_id, file_info)
+        # Send to OpenClaw (usa timeout maior para uploads)
+        result = await openclaw_client.send_message(final_session_id, file_info, is_upload=True)
 
         return UploadResponse(
             success=True,
