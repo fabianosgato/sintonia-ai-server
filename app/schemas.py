@@ -104,6 +104,7 @@ class UploadResponse(BaseModel):
     mime_type: str
     size: int
     extracted_chars: int
+    chunks_created: int = 0
     session_id: str
     message: MessageResponse
 

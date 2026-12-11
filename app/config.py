@@ -17,24 +17,40 @@ class Settings(BaseSettings):
         validation_alias="DATABASE_URL",
     )
 
-    # OpenClaw Gateway
-    openclaw_ws_url: str = Field(
-        default="ws://127.0.0.1:18789",
-        validation_alias="OPENCLAW_WS_URL",
-    )
-    openclaw_token: str = Field(
+    # NVIDIA NIM (para chat completions)
+    nvidia_nim_api_key: str = Field(
         default="",
-        validation_alias="OPENCLAW_TOKEN",
+        validation_alias="NVIDIA_NIM_API_KEY",
     )
-    openclaw_default_agent_id: str = Field(
-        default="lora-assistent",
-        validation_alias="OPENCLAW_DEFAULT_AGENT_ID",
+    nvidia_nim_base_url: str = Field(
+        default="https://integrate.api.nvidia.com/v1",
+        validation_alias="NVIDIA_NIM_BASE_URL",
     )
-    # OpenClaw Timeouts (seconds)
-    openclaw_timeout: float = Field(default=60.0, validation_alias="OPENCLAW_TIMEOUT")
-    openclaw_upload_timeout: float = Field(default=180.0, validation_alias="OPENCLAW_UPLOAD_TIMEOUT")
-    openclaw_max_retries: int = Field(default=2, validation_alias="OPENCLAW_MAX_RETRIES")
-    openclaw_retry_backoff: float = Field(default=2.0, validation_alias="OPENCLAW_RETRY_BACKOFF")
+    nvidia_nim_chat_model: str = Field(
+        default="nvidia/nemotron-3.5-super-vl-120b-a12b",
+        validation_alias="NVIDIA_NIM_CHAT_MODEL",
+    )
+    nvidia_nim_timeout: float = Field(default=120.0, validation_alias="NVIDIA_NIM_TIMEOUT")
+    nvidia_nim_max_retries: int = Field(default=3, validation_alias="NVIDIA_NIM_MAX_RETRIES")
+
+    # Ollama (para embeddings locais)
+    ollama_base_url: str = Field(
+        default="http://localhost:11434",
+        validation_alias="OLLAMA_BASE_URL",
+    )
+    ollama_embedding_model: str = Field(
+        default="qwen3-embedding:0.6b",
+        validation_alias="OLLAMA_EMBEDDING_MODEL",
+    )
+    ollama_timeout: float = Field(default=60.0, validation_alias="OLLAMA_TIMEOUT")
+
+    # RAG
+    rag_enabled: bool = Field(default=True, validation_alias="RAG_ENABLED")
+    rag_top_k: int = Field(default=5, validation_alias="RAG_TOP_K")
+    rag_chunk_size: int = Field(default=500, validation_alias="RAG_CHUNK_SIZE")
+    rag_chunk_overlap: int = Field(default=50, validation_alias="RAG_CHUNK_OVERLAP")
+    # Provider de embeddings: "ollama" ou "nim"
+    rag_embedding_provider: str = Field(default="ollama", validation_alias="RAG_EMBEDDING_PROVIDER")
 
     # JWT
     jwt_secret: str = Field(

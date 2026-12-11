@@ -1,3 +1,6 @@
+import json
+import os
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
@@ -14,10 +17,81 @@ from app.schemas import (
     MessagesResponse,
 )
 from app.config import settings
-from app.services import openclaw_client
+from app.services import nvidia_nim_client, RAGService
 from loguru import logger
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+
+# Diretório para logs de chat - usa /tmp que é writable no container
+CHAT_LOGS_DIR = "/tmp/sintonia-chat-logs"
+os.makedirs(CHAT_LOGS_DIR, exist_ok=True)
+
+
+def log_chat_interaction(user_id: int, session_id: str, query: str, 
+                         retrieved_chunks: list, response: str, 
+                         payload: dict = None):
+    """Salva log detalhado da interação do chat em arquivo JSON."""
+    try:
+        log_entry = {
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "user_id": user_id,
+            "session_id": session_id,
+            "query": query,
+            "query_length": len(query),
+            "retrieved_chunks_count": len(retrieved_chunks) if retrieved_chunks else 0,
+            "chunks_details": [
+                {
+                    "document_name": c.get("document_name", "unknown"),
+                    "chunk_index": c.get("chunk_index", -1),
+                    "score": c.get("score", 0),
+                    "content_preview": c.get("content", "")[:100]
+                }
+                for c in (retrieved_chunks or [])
+            ],
+            "response": response,
+            "response_length": len(response),
+            "payload_received": {
+                "session_id": payload.get("session_id") if payload else None,
+                "content_length": len(payload.get("content", "")) if payload else None
+            } if payload else None,
+            "rag_enabled": settings.rag_enabled,
+            "embedding_provider": settings.rag_embedding_provider
+        }
+        
+        # Arquivo de log por sessão
+        session_log_file = os.path.join(CHAT_LOGS_DIR, f"session_{session_id}.json")
+        
+        # Lê logs existentes
+        existing_logs = []
+        if os.path.exists(session_log_file):
+            try:
+                with open(session_log_file, "r", encoding="utf-8") as f:
+                    existing_logs = json.load(f)
+            except:
+                existing_logs = []
+        
+        # Adiciona novo log
+        existing_logs.append(log_entry)
+        
+        # Salva (mantém últimos 1000 entradas)
+        with open(session_log_file, "w", encoding="utf-8") as f:
+            json.dump(existing_logs[-1000:], f, ensure_ascii=False, indent=2)
+        
+        # Log global (todos os usuários)
+        global_log_file = os.path.join(CHAT_LOGS_DIR, f"global_{datetime.utcnow().strftime('%Y%m%d')}.json")
+        global_logs = []
+        if os.path.exists(global_log_file):
+            try:
+                with open(global_log_file, "r", encoding="utf-8") as f:
+                    global_logs = json.load(f)
+            except:
+                global_logs = []
+        global_logs.append(log_entry)
+        with open(global_log_file, "w", encoding="utf-8") as f:
+            json.dump(global_logs[-5000:], f, ensure_ascii=False, indent=2)
+            
+    except Exception as e:
+        logger.error(f"Error saving chat log: {e}")
 
 
 @router.get("/sessions", response_model=ChatListResponse)
@@ -149,19 +223,16 @@ async def send_message(
     # Obter ou criar session_id
     session_id = message_data.session_id
     if not session_id:
-        logger.info(f"agentId: {current_user.agent_id}")
-        logger.info(f"current_user.id: {str(current_user.id)}")
-
-        session = await openclaw_client.create_session(current_user.agent_id, str(current_user.id))
-        session_id = session["id"]
+        logger.info(f"Creating new session for user {current_user.id}")
 
         new_session = ChatSession(
-            id=session_id,
+            id=str(uuid4()),
             user_id=current_user.id,
             title="Nova conversa",
         )
         db.add(new_session)
         await db.flush()
+        session_id = new_session.id
 
     # Verificar ownership da sessão
     result = await db.execute(
@@ -185,6 +256,27 @@ async def send_message(
     db.add(user_message)
     await db.flush()  # Garante que a mensagem tenha ID
 
+    # ---- RAG: Recuperar contexto relevante da sessão ----
+    rag_context = ""
+    if settings.rag_enabled:
+        logger.info(f"RAG DEBUG: Starting retrieval for session_id={session_id}, query='{message_data.content[:50]}...', provider={settings.rag_embedding_provider}")
+        rag_service = RAGService(db)
+        logger.info(f"RAG DEBUG: RAGService created, embedding_provider={rag_service.embedding_provider}")
+        retrieved_chunks = await rag_service.retrieve_context(
+            session_id=session_id,
+            query=message_data.content,
+            top_k=settings.rag_top_k,
+            user_id=current_user.id,
+            fallback_to_user_sessions=True,
+        )
+        logger.info(f"RAG DEBUG: Retrieved {len(retrieved_chunks) if retrieved_chunks else 0} chunks")
+        if retrieved_chunks:
+            rag_context = rag_service.format_context_for_prompt(retrieved_chunks)
+            logger.info(f"RAG: Retrieved {len(retrieved_chunks)} chunks for session {session_id}")
+            logger.info(f"RAG DEBUG: Context preview: {rag_context[:200]}...")
+        else:
+            logger.warning(f"RAG DEBUG: No chunks found for session {session_id} with query '{message_data.content[:50]}...'")
+
     # Buscar histórico da conversa (incluindo a mensagem que acabamos de salvar)
     history_result = await db.execute(
         select(Message)
@@ -193,27 +285,40 @@ async def send_message(
     )
     history_messages = history_result.scalars().all()
 
-    # Converter para formato OpenAI: [{"role": "user|assistant", "content": "..."}, ...]
-    message_history = [
-        {"role": msg.role.value, "content": msg.content}
-        for msg in history_messages
+    # Construir mensagens para NIM
+    system_prompt = """Você é um assistente especializado. Use o contexto fornecido para responder.
+Se o contexto não for relevante, responda baseado no seu conhecimento geral.
+Sempre cite a fonte quando usar informações do contexto (ex: [Documento: nome.pdf])."""
+
+    messages = [
+        {"role": "system", "content": system_prompt + rag_context},
     ]
 
-    # Enviar para o OpenClaw via HTTP com histórico completo
-    agent_id = current_user.agent_id or settings.openclaw_default_agent_id
-    result = await openclaw_client.send_message(
-        session_id,
-        message_data.content,
-        agent_id=agent_id,
-        message_history=message_history[:-1],  # Exclui a última (msg atual já vai no payload)
-    )
+    # Adicionar histórico
+    for msg in history_messages:
+        messages.append({"role": msg.role.value, "content": msg.content})
+
+    # Log do payload recebido para debug
+    payload_debug = {
+        "session_id": message_data.session_id,
+        "content": message_data.content
+    }
+    logger.info(f"CHAT DEBUG: Received payload - session_id={message_data.session_id}, user_id={current_user.id}, content_length={len(message_data.content)}")
+
+    # Enviar para NVIDIA NIM
+    try:
+        result = await nvidia_nim_client.chat_completions(messages=messages)
+        assistant_content = result.get("content", "")
+    except Exception as e:
+        logger.error(f"NIM chat_completions error: {e}")
+        raise HTTPException(status_code=500, detail="Erro ao processar mensagem com IA")
 
     # Salvar resposta do assistente
     assistant_message = Message(
         session_id=session_id,
         user_id=current_user.id,
         role=MessageRole.ASSISTANT,
-        content=result.get("message", {}).get("content", ""),
+        content=assistant_content,
     )
     db.add(assistant_message)
 
@@ -223,13 +328,23 @@ async def send_message(
 
     await db.commit()
 
+    # Log da interação completa para debug
+    log_chat_interaction(
+        user_id=current_user.id,
+        session_id=session_id,
+        query=message_data.content,
+        retrieved_chunks=retrieved_chunks if 'retrieved_chunks' in locals() else None,
+        response=assistant_content,
+        payload=payload_debug
+    )
+
     return ChatResponse(
         session_id=session_id,
         message=MessageResponse(
             id=0,
             session_id=session_id,
             role="assistant",
-            content=result.get("message", {}).get("content", ""),
+            content=assistant_content,
             created_at=None,
         ),
     )

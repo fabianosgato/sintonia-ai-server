@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, Text, Enum, DateTime, ForeignKey, Index, func
+    Column, Integer, String, Text, Enum, DateTime, ForeignKey, Index, func, JSON
 )
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -32,6 +32,7 @@ class User(Base):
 
     messages = relationship("Message", back_populates="user", cascade="all, delete-orphan")
     sessions = relationship("ChatSession", back_populates="user", cascade="all, delete-orphan")
+    chunks = relationship("DocumentChunk", back_populates="user", cascade="all, delete-orphan")
 
     __table_args__ = (
         Index("ix_users_workspace_name", "workspace_name"),
@@ -50,6 +51,7 @@ class ChatSession(Base):
 
     user = relationship("User", back_populates="sessions")
     messages = relationship("Message", back_populates="session", cascade="all, delete-orphan", order_by="Message.created_at")
+    chunks = relationship("DocumentChunk", back_populates="session", cascade="all, delete-orphan")
 
 
 class Message(Base):
@@ -69,3 +71,23 @@ class Message(Base):
         Index("ix_messages_session_id", "session_id"),
         Index("ix_messages_user_id", "user_id"),
     )
+
+
+class DocumentChunk(Base):
+    __tablename__ = "document_chunks"
+
+    id = Column(String(36), primary_key=True, index=True)  # UUID
+    session_id = Column(String(100), ForeignKey("chat_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    document_name = Column(String(255), nullable=False)
+    chunk_index = Column(Integer, nullable=False)
+    content = Column(Text, nullable=False)
+    embedding = Column(JSON, nullable=False)  # MySQL JSON array
+    token_count = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Relationships
+    session = relationship("ChatSession", back_populates="chunks")
+    user = relationship("User", back_populates="chunks")
+
+    # ForeignKeys já criam índices, não precisa duplicar

@@ -6,13 +6,12 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: sintonia-api
-    # Use host network on Linux to access host.docker.internal services (MySQL, OpenClaw)
-    # On Docker Desktop (Mac/Windows), host.docker.internal works automatically
+    # Use host network on Linux to access localhost services (MySQL)
     network_mode: host
+    env_file:
+      - .env
     environment:
       - DATABASE_URL=mysql+asyncmy://develop:CRT45lt29A@localhost:3306/personalchat_db
-      - OPENCLAW_WS_URL=ws://localhost:18789
-      - OPENCLAW_TOKEN=${OPENCLAW_TOKEN}
       - JWT_SECRET=${JWT_SECRET}
       - JWT_ALGORITHM=HS256
       - JWT_EXPIRE_MINUTES=10080

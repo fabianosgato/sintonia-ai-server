@@ -1,17 +1,20 @@
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, desc
 from uuid import uuid4
 import os
 import shutil
 from pathlib import Path
+import logging
 from app.config import settings
 from app.database import get_db
 from app.auth import get_current_user
 from app.models import User, ChatSession, Message, MessageRole
 from app.schemas import UploadAllowedTypesResponse, UploadResponse, MessageResponse
-from app.services import openclaw_client, extract_text
+from app.services import nvidia_nim_client, extract_text, RAGService, save_uploaded_file, save_processed_text, ensure_user_workspace
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/upload", tags=["upload"])
 
@@ -69,15 +72,9 @@ async def upload_file(
             detail=f"Arquivo muito grande (máx. {settings.max_file_size / 1024 / 1024}MB)",
         )
 
-    # Save temp file
-    upload_dir = Path(settings.upload_dir)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-
-    safe_name = f"{uuid4()}-{file.filename.replace(' ', '_')}"
-    temp_path = upload_dir / safe_name
-
-    with open(temp_path, "wb") as f:
-        f.write(content)
+    # Save file to user workspace
+    uploaded_file = save_uploaded_file(current_user.id, file.filename, content)
+    temp_path = Path(uploaded_file["file_path"])
 
     try:
         # Extract text
@@ -89,14 +86,63 @@ async def upload_file(
                 detail="Não foi possível extrair texto do arquivo",
             )
 
-        # Prepare message with file context
-        file_info = f"[Arquivo: {file.filename} ({file.content_type})]\n---\n{extracted_text[:50000]}"
+        # Save processed text to workspace
+        processed_path = save_processed_text(current_user.id, file.filename, extracted_text)
+        logger.info(f"Upload: Saved processed text to {processed_path}")
 
         # Get or create session
         final_session_id = session_id
         if not final_session_id:
-            session = await openclaw_client.create_session(current_user.agent_id, str(current_user.id))
-            final_session_id = session.get("id", str(uuid4()))
+            # Try to reuse the user's most recent session
+            recent_session_result = await db.execute(
+                select(ChatSession)
+                .where(ChatSession.user_id == current_user.id)
+                .order_by(desc(ChatSession.updated_at))
+                .limit(1)
+            )
+            recent_session = recent_session_result.scalar_one_or_none()
+            
+            if recent_session:
+                final_session_id = recent_session.id
+                logger.info(f"Upload: Reusing recent session {final_session_id} for user {current_user.id}")
+            else:
+                new_session = ChatSession(
+                    id=str(uuid4()),
+                    user_id=current_user.id,
+                    title="Nova conversa",
+                )
+                db.add(new_session)
+                await db.flush()
+                final_session_id = new_session.id
+                logger.info(f"Upload: Created new session {final_session_id} for user {current_user.id}")
+
+        # ---- RAG: Processar documento para chunks + embeddings ----
+        chunks_created = 0
+        if settings.rag_enabled and extracted_text.strip():
+            rag_service = RAGService(db)
+            chunks_created = await rag_service.process_upload(
+                session_id=final_session_id,
+                user_id=current_user.id,
+                file_name=file.filename,
+                extracted_text=extracted_text,
+            )
+            logger.info(f"RAG: Created {chunks_created} chunks for upload in session {final_session_id}")
+
+        # Prepare message with file context
+        file_info = f"[Arquivo: {file.filename} ({file.content_type})]\n---\n{extracted_text[:50000]}"
+
+        # ---- RAG: Recuperar contexto relevante da sessão (opcional para upload) ----
+        rag_context = ""
+        if settings.rag_enabled and session_id:
+            rag_service = RAGService(db)
+            retrieved_chunks = await rag_service.retrieve_context(
+                session_id=final_session_id,
+                query=f"Resumo do arquivo {file.filename}: {extracted_text[:500]}",
+                top_k=settings.rag_top_k,
+            )
+            if retrieved_chunks:
+                rag_context = rag_service.format_context_for_prompt(retrieved_chunks)
+                logger.info(f"RAG Upload: Retrieved {len(retrieved_chunks)} chunks for session {final_session_id}")
 
         # Buscar histórico se session_id foi fornecido
         message_history = None
@@ -112,13 +158,51 @@ async def upload_file(
                 for msg in history_messages
             ]
 
-        # Send to OpenClaw (usa timeout maior para uploads)
-        result = await openclaw_client.send_message(
-            final_session_id,
-            file_info,
-            is_upload=True,
-            message_history=message_history,
+        # Send to NVIDIA NIM
+        system_prompt = """Você é um assistente especializado. Use o contexto fornecido para responder.
+Se o contexto não for relevante, responda baseado no seu conhecimento geral.
+Sempre cite a fonte quando usar informações do contexto (ex: [Documento: nome.pdf])."""
+
+        try:
+            result = await nvidia_nim_client.chat_completions(
+                messages=[
+                    {"role": "system", "content": system_prompt + rag_context},
+                    {"role": "user", "content": file_info},
+                ],
+                message_history=message_history,
+            )
+            assistant_content = result.get("content", "")
+        except Exception as e:
+            logger.error(f"NIM chat_completions error: {e}")
+            raise HTTPException(status_code=500, detail="Erro ao processar arquivo com IA")
+
+        # Salvar mensagem do usuário (file_info)
+        user_message = Message(
+            session_id=final_session_id,
+            user_id=current_user.id,
+            role=MessageRole.USER,
+            content=file_info,
         )
+        db.add(user_message)
+
+        # Salvar resposta do assistente
+        assistant_message = Message(
+            session_id=final_session_id,
+            user_id=current_user.id,
+            role=MessageRole.ASSISTANT,
+            content=assistant_content,
+        )
+        db.add(assistant_message)
+
+        # Atualizar título da sessão se for a primeira mensagem
+        session_result = await db.execute(
+            select(ChatSession).where(ChatSession.id == final_session_id)
+        )
+        session = session_result.scalar_one_or_none()
+        if session and session.title == "Nova conversa":
+            session.title = f"Upload: {file.filename[:40]}"
+
+        await db.commit()
 
         return UploadResponse(
             success=True,
@@ -126,12 +210,13 @@ async def upload_file(
             mime_type=file.content_type or "application/octet-stream",
             size=len(content),
             extracted_chars=len(extracted_text),
+            chunks_created=chunks_created,  # NOVO campo
             session_id=final_session_id,
             message=MessageResponse(
                 id=0,  # Will be set by DB
                 session_id=final_session_id,
                 role="assistant",
-                content=result.get("message", {}).get("content", ""),
+                content=assistant_content,
                 created_at=None,  # Will be set by DB
             ),
         )

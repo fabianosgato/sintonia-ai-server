@@ -5,7 +5,6 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database import init_db, close_db
 from app.routers import auth, chat, upload
-from app.services import openclaw_client
 from app.utils import create_app
 
 
@@ -13,7 +12,7 @@ from app.utils import create_app
 async def lifespan(app: FastAPI):
     # Startup
     await init_db()
-    # OpenClawClient não precisa de conexão persistente (usa HTTP)
+    # NvidiaNimClient não precisa de conexão persistente (usa HTTP)
     yield
     # Shutdown
     await close_db()
