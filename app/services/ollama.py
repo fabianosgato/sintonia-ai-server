@@ -1,7 +1,8 @@
 import logging
 from typing import List
+
 import httpx
-import asyncio
+
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,7 @@ class OllamaClient:
             return []
 
         embeddings = []
-        
+
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for i, text in enumerate(texts):
                 try:
@@ -32,25 +33,25 @@ class OllamaClient:
                         "model": self.embedding_model,
                         "prompt": text,
                     }
-                    
+
                     response = await client.post(
                         f"{self.base_url}/api/embeddings",
                         json=payload,
                     )
-                    
+
                     if response.status_code != 200:
                         logger.error(f"Ollama embeddings error {response.status_code}: {response.text}")
                         raise Exception(f"Ollama API error: {response.status_code} {response.text}")
-                    
+
                     data = response.json()
                     embedding = data.get("embedding", [])
-                    
+
                     if not embedding:
                         logger.warning(f"Empty embedding for text {i}")
                         embedding = [0.0] * 1024  # fallback dimension
-                    
+
                     embeddings.append(embedding)
-                    
+
                 except httpx.TimeoutException as e:
                     logger.error(f"Ollama timeout for text {i}: {e}")
                     raise
@@ -72,7 +73,7 @@ class OllamaClient:
                 response = await client.get(f"{self.base_url}/api/tags")
                 if response.status_code != 200:
                     return False
-                
+
                 data = response.json()
                 models = [m.get("name", "") for m in data.get("models", [])]
                 return self.embedding_model in models

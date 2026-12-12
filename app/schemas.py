@@ -30,6 +30,11 @@ class UserLogin(BaseModel):
     password: str
 
 
+class UserChangePassword(BaseModel):
+    current_password: str = Field(min_length=6, max_length=100)
+    new_password: str = Field(min_length=6, max_length=100)
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

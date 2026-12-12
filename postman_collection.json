@@ -123,6 +123,33 @@
             "description": "Cadastra novo usuário (apenas admin)"
           },
           "response": []
+        },
+        {
+          "name": "POST /auth/change-password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"senhaAtual\",\n  \"new_password\": \"novaSenha123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/change-password",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "change-password"]
+            },
+            "description": "Altera a senha do usuário logado. Requer senha atual e nova senha (mín. 6 caracteres, diferente da atual)"
+          },
+          "response": []
         }
       ]
     },

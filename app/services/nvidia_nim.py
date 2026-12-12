@@ -82,7 +82,7 @@ class NvidiaNimClient:
         self,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
         model: Optional[str] = None,
         message_history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
@@ -94,7 +94,7 @@ class NvidiaNimClient:
             messages: Mensagens principais (system + user, etc.)
             message_history: Histórico opcional para prepend (system messages will be preserved)
             temperature: Temperatura para sampling
-            max_tokens: Máximo de tokens na resposta
+            max_tokens: Máximo de tokens na resposta (aumentado para 8192 para evitar truncamento)
             model: Modelo a usar (default: settings.nvidia_nim_chat_model)
         """
         model = model or self.chat_model
@@ -119,18 +119,25 @@ class NvidiaNimClient:
             "stream": False,
         }
 
-        logger.info(f"NIM chat_completions: model={model}, messages={len(final_messages)}")
+        logger.info(f"NIM chat_completions: model={model}, messages={len(final_messages)}, max_tokens={max_tokens}")
 
         response = await self._request_with_retry("/chat/completions", payload)
 
         data = response.json()
-        content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-
+        choice = data.get("choices", [{}])[0]
+        content = choice.get("message", {}).get("content", "")
+        finish_reason = choice.get("finish_reason", "unknown")
+        
+        # Log finish_reason para debug de truncamento
+        if finish_reason != "stop":
+            logger.warning(f"NIM finish_reason: {finish_reason} (expected 'stop'). Content length: {len(content)}")
+        
         return {
             "content": content,
             "role": "assistant",
             "model": model,
             "usage": data.get("usage", {}),
+            "finish_reason": finish_reason,
         }
 
     async def create_embeddings(self, texts: List[str]) -> List[List[float]]:

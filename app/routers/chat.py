@@ -288,7 +288,18 @@ async def send_message(
     # Construir mensagens para NIM
     system_prompt = """Você é um assistente especializado. Use o contexto fornecido para responder.
 Se o contexto não for relevante, responda baseado no seu conhecimento geral.
-Sempre cite a fonte quando usar informações do contexto (ex: [Documento: nome.pdf])."""
+Sempre cite a fonte quando usar informações do contexto (ex: [Documento: nome.pdf]).
+
+**IMPORTANTE: Responda SEMPRE em formato Markdown.**
+- Use **negrito** para destaques importantes
+- Use *itálico* para ênfase
+- Use `código inline` para termos técnicos
+- Use blocos de código ```linguagem``` para exemplos de código
+- Use listas com - ou 1. para enumerações
+- Use tabelas | Coluna 1 | Coluna 2 | para dados tabulares
+- Use > para citações
+- Use --- para separadores horizontais
+- Mantenha formatação limpa e legível"""
 
     messages = [
         {"role": "system", "content": system_prompt + rag_context},
@@ -305,10 +316,13 @@ Sempre cite a fonte quando usar informações do contexto (ex: [Documento: nome.
     }
     logger.info(f"CHAT DEBUG: Received payload - session_id={message_data.session_id}, user_id={current_user.id}, content_length={len(message_data.content)}")
 
-    # Enviar para NVIDIA NIM
+    # Enviar para NVIDIA NIM (aumenta max_tokens para evitar truncamento)
     try:
-        result = await nvidia_nim_client.chat_completions(messages=messages)
+        result = await nvidia_nim_client.chat_completions(messages=messages, max_tokens=8192)
         assistant_content = result.get("content", "")
+        finish_reason = result.get("finish_reason", "unknown")
+        if finish_reason != "stop":
+            logger.warning(f"CHAT: NIM finish_reason={finish_reason}, content_len={len(assistant_content)}")
     except Exception as e:
         logger.error(f"NIM chat_completions error: {e}")
         raise HTTPException(status_code=500, detail="Erro ao processar mensagem com IA")
